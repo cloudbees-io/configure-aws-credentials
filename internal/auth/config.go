@@ -34,6 +34,11 @@ const (
 	REGION_REGEX                         = `^[a-z0-9-]+$`
 )
 
+const (
+	awsDirMode  os.FileMode = 0o770
+	awsFileMode os.FileMode = 0o660
+)
+
 var regionRegex = regexp.MustCompile(REGION_REGEX)
 
 //go:embed config.tmpl
@@ -333,7 +338,9 @@ func (c *Config) Authenticate(ctx context.Context) error {
 }
 
 func (c *Config) useCloudBeesOIDCProvider() bool {
-	return c.RoleToAssume != "" && c.AccessKeyID != "" && c.WebIdentityTokenFile != "" && !c.RoleChaining
+	// Matches the web identity branch in Authenticate: a role is requested without
+	// static keys and without role chaining (OIDC token or web identity token file).
+	return c.RoleToAssume != "" && c.AccessKeyID == "" && !c.RoleChaining
 }
 
 func (c *Config) exportRegion() error {
@@ -359,11 +366,14 @@ func (c *Config) exportCredentials() error {
 func renderAwsTemplate(fileName string, tmpl *template.Template, data any) (retErr error) {
 	homePath := os.Getenv("HOME")
 	awsPath := filepath.Join(homePath, ".aws")
-	if err := os.MkdirAll(awsPath, os.ModePerm); err != nil {
+	// Owner and group only (before umask): later steps may run as another user in the same
+	// group, but nobody else needs to read the credentials. Previously 0777 for the
+	// directory and a umask-dependent 0666 for the files.
+	if err := os.MkdirAll(awsPath, awsDirMode); err != nil {
 		return err
 	}
 	configPath := filepath.Join(awsPath, fileName)
-	f, err := os.Create(configPath)
+	f, err := os.OpenFile(configPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, awsFileMode)
 	if err != nil {
 		return err
 	}
