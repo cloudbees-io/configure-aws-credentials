@@ -47,13 +47,17 @@ NOTE: Replace `account-id` with your AWS account ID and `username` with the name
 
 | `aws-access-key-id`
 | String
-| Yes
+| Conditional
 | The AWS access key ID.
+Required, together with `aws-secret-access-key`, when you authenticate with static IAM credentials.
+Omit it when you assume a role with OpenID Connect (OIDC), which is the recommended method.
 
 | `aws-secret-access-key`
 | String
-| Yes
+| Conditional
 | The AWS secret key.
+Required, together with `aws-access-key-id`, when you authenticate with static IAM credentials.
+Omit it when you assume a role with OIDC.
 
 | `aws-session-token`
 | String
@@ -69,6 +73,7 @@ NOTE: Replace `account-id` with your AWS account ID and `username` with the name
 | String
 | No
 | The AWS role to assume.
+When set without `aws-access-key-id`, the action assumes the role with OIDC.
 
 | `role-external-id`
 | String
@@ -79,6 +84,8 @@ NOTE: Replace `account-id` with your AWS account ID and `username` with the name
 | String
 | No
 | The AWS role duration, in seconds.
+Default: 1 hour (3600) for OIDC, when `aws-session-token` is set, and with `role-chaining`; 6 hours (21600) otherwise.
+AWS rejects a duration longer than the role's maximum session duration, which is 1 hour unless it was changed on the role.
 
 | `role-session-name`
 | String
@@ -96,16 +103,36 @@ Default value is `false`, specifying no chaining.
 | No
 | The AWS inline role session policy.
 
-| `managed-session-policy`
+| `managed-session-policies`
 | String
 | No
-| The AWS managed role session policy.
+| The AWS managed role session policies, one ARN per line.
 
 |===
 
 == Usage examples
 
-Two methods for fetching credentials from AWS are supported: AssumeRole and authenticate as user.
+Three methods for fetching credentials from AWS are supported: AssumeRole with OIDC, AssumeRole with static IAM credentials, and authenticate as user.
+
+=== AssumeRole with OIDC (no static credentials)
+
+This is the recommended method.
+Do not set `aws-access-key-id` or `aws-secret-access-key`.
+The job needs the `id-token: write` permission, and the role must trust the CloudBees OIDC identity provider.
+
+[source,yaml]
+----
+    permissions:
+      id-token: write
+    steps:
+      - name: Configure AWS credentials
+        uses: cloudbees-io/configure-aws-credentials@v1
+        with:
+          aws-region: us-east-2
+          role-to-assume: arn:aws:iam::123456789012:role/my-role
+----
+
+The credentials are written to `~/.aws/credentials` and stay there for the rest of the job.
 
 === AssumeRole with static IAM credentials in secrets
 
