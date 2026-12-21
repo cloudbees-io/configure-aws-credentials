@@ -85,7 +85,7 @@ With `role-chaining: true`, it uses the credentials from a previous step instead
 | String
 | No
 | The AWS role duration, in seconds.
-Default: 1 hour (3600) for OIDC, when `aws-session-token` is set, and with `role-chaining`; 6 hours (21600) otherwise.
+Default: 1 hour (3600) whenever a role is assumed (`role-to-assume` is set), including OIDC and `role-chaining`, and when `aws-session-token` is set; 6 hours (21600) only when you authenticate with keys and no role.
 AWS rejects a duration longer than the role's maximum session duration, which is 1 hour unless it was changed on the role.
 
 | `role-session-name`

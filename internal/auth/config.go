@@ -87,18 +87,25 @@ type Config struct {
 	ManagedSessionPolicies string `mapstructure:"managed-session-policies"`
 }
 
+// defaultRoleDurationSeconds returns the session duration to request when none was given.
+// Any request that assumes a role is limited to 1 hour by default, which is the default
+// maximum session duration of an IAM role. Only plain key logins without a role (which call
+// GetSessionToken and are not limited by a role) use the longer automation runtime.
+func (c *Config) defaultRoleDurationSeconds() int32 {
+	switch {
+	case c.useCloudBeesOIDCProvider():
+		return DEFAULT_ROLE_DURATION_FOR_OIDC_ROLES
+	case c.SessionToken != "", c.RoleChaining, c.RoleToAssume != "":
+		return SESSION_ROLE_DURATION
+	default:
+		return MAX_AUTOMATION_RUNTIME
+	}
+}
+
 // Authenticates against AWS
 func (c *Config) Authenticate(ctx context.Context) error {
 	if c.RoleDurationSeconds <= 0 {
-		if c.useCloudBeesOIDCProvider() {
-			c.RoleDurationSeconds = DEFAULT_ROLE_DURATION_FOR_OIDC_ROLES
-		} else if c.SessionToken != "" {
-			c.RoleDurationSeconds = SESSION_ROLE_DURATION
-		} else if c.RoleChaining {
-			c.RoleDurationSeconds = SESSION_ROLE_DURATION
-		} else {
-			c.RoleDurationSeconds = MAX_AUTOMATION_RUNTIME
-		}
+		c.RoleDurationSeconds = c.defaultRoleDurationSeconds()
 	}
 
 	core.Debug("role-duration-seconds=%d", c.RoleDurationSeconds)
