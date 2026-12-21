@@ -73,7 +73,8 @@ Omit it when you assume a role with OIDC.
 | String
 | No
 | The AWS role to assume.
-When set without `aws-access-key-id`, the action assumes the role with OIDC.
+When set without `aws-access-key-id` and without `role-chaining`, the action assumes the role with OIDC.
+With `role-chaining: true`, it uses the credentials from a previous step instead.
 
 | `role-external-id`
 | String
