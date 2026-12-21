@@ -34,6 +34,11 @@ const (
 	REGION_REGEX                         = `^[a-z0-9-]+$`
 )
 
+const (
+	awsDirMode  os.FileMode = 0o770
+	awsFileMode os.FileMode = 0o660
+)
+
 var regionRegex = regexp.MustCompile(REGION_REGEX)
 
 //go:embed config.tmpl
@@ -82,18 +87,25 @@ type Config struct {
 	ManagedSessionPolicies string `mapstructure:"managed-session-policies"`
 }
 
+// defaultRoleDurationSeconds returns the session duration to request when none was given.
+// Any request that assumes a role is limited to 1 hour by default, which is the default
+// maximum session duration of an IAM role. Only plain key logins without a role (which call
+// GetSessionToken and are not limited by a role) use the longer automation runtime.
+func (c *Config) defaultRoleDurationSeconds() int32 {
+	switch {
+	case c.useCloudBeesOIDCProvider():
+		return DEFAULT_ROLE_DURATION_FOR_OIDC_ROLES
+	case c.SessionToken != "", c.RoleChaining, c.RoleToAssume != "":
+		return SESSION_ROLE_DURATION
+	default:
+		return MAX_AUTOMATION_RUNTIME
+	}
+}
+
 // Authenticates against AWS
 func (c *Config) Authenticate(ctx context.Context) error {
 	if c.RoleDurationSeconds <= 0 {
-		if c.useCloudBeesOIDCProvider() {
-			c.RoleDurationSeconds = DEFAULT_ROLE_DURATION_FOR_OIDC_ROLES
-		} else if c.SessionToken != "" {
-			c.RoleDurationSeconds = SESSION_ROLE_DURATION
-		} else if c.RoleChaining {
-			c.RoleDurationSeconds = SESSION_ROLE_DURATION
-		} else {
-			c.RoleDurationSeconds = MAX_AUTOMATION_RUNTIME
-		}
+		c.RoleDurationSeconds = c.defaultRoleDurationSeconds()
 	}
 
 	core.Debug("role-duration-seconds=%d", c.RoleDurationSeconds)
@@ -333,7 +345,9 @@ func (c *Config) Authenticate(ctx context.Context) error {
 }
 
 func (c *Config) useCloudBeesOIDCProvider() bool {
-	return c.RoleToAssume != "" && c.AccessKeyID != "" && c.WebIdentityTokenFile != "" && !c.RoleChaining
+	// Matches the web identity branch in Authenticate: a role is requested without
+	// static keys and without role chaining (OIDC token or web identity token file).
+	return c.RoleToAssume != "" && c.AccessKeyID == "" && !c.RoleChaining
 }
 
 func (c *Config) exportRegion() error {
@@ -359,11 +373,14 @@ func (c *Config) exportCredentials() error {
 func renderAwsTemplate(fileName string, tmpl *template.Template, data any) (retErr error) {
 	homePath := os.Getenv("HOME")
 	awsPath := filepath.Join(homePath, ".aws")
-	if err := os.MkdirAll(awsPath, os.ModePerm); err != nil {
+	// Owner and group only (before umask): later steps may run as another user in the same
+	// group, but nobody else needs to read the credentials. Previously 0777 for the
+	// directory and a umask-dependent 0666 for the files.
+	if err := os.MkdirAll(awsPath, awsDirMode); err != nil {
 		return err
 	}
 	configPath := filepath.Join(awsPath, fileName)
-	f, err := os.Create(configPath)
+	f, err := os.OpenFile(configPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, awsFileMode)
 	if err != nil {
 		return err
 	}
